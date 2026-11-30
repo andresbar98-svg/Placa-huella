@@ -394,6 +394,10 @@ button.add{width:100%;margin-top:10px;padding:12px;font-size:1rem;font-weight:70
   <form class="card" id="f-entrada">
     <label>Fuente</label><select name="fuente"><option>Alcaldía Municipal</option><option>Federación de Cafeteros</option></select>
     <div class="matf"></div>
+    <div class="vehf" hidden>
+      <label>Placa(s) del vehículo</label><input name="placa" placeholder="Ej. SXY123 (varios: sepáralos con coma)" autocomplete="off" autocapitalize="characters" maxlength="60">
+      <label>Conductor (opcional)</label><input name="conductor" placeholder="Nombre del conductor" autocomplete="off" maxlength="60">
+    </div>
     <label>Lugar de acopio / almacenamiento (obligatorio)</label><input name="lugar" list="dl-lugares" placeholder="Ej. Bodega Comunal, Casa de Pedro Niño…" autocomplete="off" required aria-required="true">
     <datalist id="dl-lugares"></datalist>
     <label>Fecha</label><input name="fecha" type="date">
@@ -672,6 +676,9 @@ function readMat(f){
 const matLabel=r=>`${r.cant} ${esc(r.unidad)} de ${esc(r.nombre)}`;
 
 /* ---------- Formularios ---------- */
+const VIAJE_MATS=['arena','triturado','rajon'];
+const normPlacas=t=>String(t||'').toUpperCase().split(/[,;/\n]+/).map(x=>x.trim().replace(/\s+/g,' ')).filter(Boolean).join(', ');
+const vehTxt=r=>[r.placa?'Placa '+r.placa:'',r.conductor?'Conductor: '+r.conductor:''].filter(Boolean).join(' · ');
 const FORMLIST={'f-entrada':'entradas','f-consumo':'consumos','f-pago':'pagos'};
 function endEdit(f){const b=$('button.p',f);if(f.dataset.lbl)b.textContent=f.dataset.lbl;const c=$('.cx',f);if(c)c.hidden=true}
 function bindForm(id,list,build,after){
@@ -685,12 +692,23 @@ function bindForm(id,list,build,after){
   };
   f.dataset.lbl=$('button.p',f).textContent;
 }
-bindForm('#f-entrada','entradas',f=>{const fd=new FormData(f);return{...readMat(f),fuente:fd.get('fuente'),lugar:(fd.get('lugar')||'').trim()}},f=>matFields($('.matf',f)));
+bindForm('#f-entrada','entradas',f=>{const fd=new FormData(f);const viaje=VIAJE_MATS.includes(fd.get('mat'));return{...readMat(f),fuente:fd.get('fuente'),lugar:(fd.get('lugar')||'').trim(),...(viaje?{placa:normPlacas(fd.get('placa')),conductor:String(fd.get('conductor')||'').trim()}:{})}},f=>{matFields($('.matf',f));updVeh()});
+// Viajes (arena, triturado, rajón): placa(s) del vehículo (obligatoria) y conductor (opcional)
+function updVeh(){
+  const f=$('#f-entrada'),box=$('.vehf',f),m=$('[name=mat]',f);if(!m)return;
+  const on=VIAJE_MATS.includes(m.value);box.hidden=!on;
+  const pl=$('[name=placa]',f);pl.required=on;pl.setCustomValidity('');
+  if(!on){pl.value='';$('[name=conductor]',f).value=''}
+}
+$('#f-entrada').addEventListener('change',e=>{if(e.target.name==='mat')updVeh()});
+$('#f-entrada [name=placa]').addEventListener('input',e=>{e.target.setCustomValidity('');const v=e.target.value.toUpperCase();if(v!==e.target.value)e.target.value=v});
 // Entradas: el lugar es obligatorio (también rechaza espacios en blanco)
 (()=>{
   const f=$('#f-entrada'),base=f.onsubmit,l=$('[name=lugar]',f);
   l.addEventListener('input',()=>l.setCustomValidity(''));
   f.onsubmit=e=>{
+    const pl=$('[name=placa]',f);
+    if(pl.required&&!normPlacas(pl.value)){e.preventDefault();pl.value='';pl.setCustomValidity('Escribe la placa del vehículo.');pl.reportValidity();return}
     if(!l.value.trim()){e.preventDefault();l.value='';l.setCustomValidity('Indica dónde queda guardado el material.');l.reportValidity();return}
     base.call(f,e);
   };
@@ -1619,6 +1637,7 @@ const btnRef=(l,r)=>r.mat==='hierro'&&!r.ref?`<button class="s" data-a="setref" 
 const HIST={
   entradas:{box:'#l-entradas',vacio:'Aún no hay materiales recibidos.',tot:'TOTAL RECIBIDO EL DÍA',
     fila:r=>`<div class="row"><div><b>${matLabel(r)}</b><span class="mu">${esc(r.fuente)}</span>
+      ${vehTxt(r)?`<span class="mu">🚛 ${esc(vehTxt(r))}</span>`:''}
       <span class="tagl">📍 ${esc(lugN(r.lugar))}</span>
       <div class="acts">${String(r.lugar||'').trim()?'':`<button class="s" data-a="setlug" data-id="${r.id}">Asignar lugar</button>`}${btnRef('entradas',r)}<button class="s" data-a="editr" data-l="entradas" data-id="${r.id}">Editar</button><button class="s d" data-a="del" data-l="entradas" data-id="${r.id}">Borrar</button></div></div></div>`},
   consumos:{box:'#l-consumos',vacio:'Aún no hay consumos registrados.',tot:'TOTAL GASTADO EL DÍA',
@@ -1708,7 +1727,7 @@ function editarReg(l,id){
     }
     $('[name=cant]',box).value=x.cant;
     f.fecha.value=x.fecha||'';
-    if(l==='entradas'){f.fuente.value=x.fuente;f.lugar.value=x.lugar||''}
+    if(l==='entradas'){f.fuente.value=x.fuente;f.lugar.value=x.lugar||'';updVeh();f.placa.value=x.placa||'';f.conductor.value=x.conductor||''}
     if(l==='consumos'){
       f.nota.value=x.nota||'';
       refrescarAcopios();
@@ -2023,8 +2042,8 @@ const heroMat=(n,mat)=>`<div class="mt">${thumb(n,92,54,mat)}<b class="nm">${esc
 const ENT_TBL={cols:['Fecha','Material','Lugar','Cantidad'],al:['left','left','left','right'],nw:[0,3],cl:['fc','','','']};
 const entFila=(r,conFoto)=>[
   esc(fdate(r.fecha)),
-  conFoto?`<div class="mt">${thumb(r.nombre,50,34,r.mat)}<div><b class="nm">${esc(r.nombre)}</b>${sub(r.fuente)}</div></div>`
-         :`<b class="nm">${esc(r.nombre)}</b>${sub(r.fuente)}`,
+  conFoto?`<div class="mt">${thumb(r.nombre,50,34,r.mat)}<div><b class="nm">${esc(r.nombre)}</b>${sub(r.fuente)}${sub(vehTxt(r))}</div></div>`
+         :`<b class="nm">${esc(r.nombre)}</b>${sub(r.fuente)}${sub(vehTxt(r))}`,
   esc(lugN(r.lugar)),
   esc(cantTxt(r))];
 const heroTot=(txt,unidad)=>`<div class="ht2"><span class="hv">${esc(txt)}</span>${/viaje|volquet/i.test(unidad||'')?ic2('truck',38,'#fff'):''}</div>`;
@@ -2163,8 +2182,8 @@ async function exportarPDF(){
 
   // 2) Entradas
   sec('2. Entradas (materiales recibidos)');
-  tab([{h:'Fecha',w:24},{h:'Material',w:44},{h:'Lugar de acopio',w:46},{h:'Cantidad',w:28,al:'right'},{h:'Fuente',w:40}],
-    byFecha(S.entradas).map(r=>[fdate(r.fecha),r.nombre,lugN(r.lugar),cantTxt(r),r.fuente]));
+  tab([{h:'Fecha',w:23},{h:'Material',w:34},{h:'Lugar de acopio',w:34},{h:'Cantidad',w:24,al:'right'},{h:'Fuente',w:30},{h:'Placa / Conductor',w:37}],
+    byFecha(S.entradas).map(r=>[fdate(r.fecha),r.nombre,lugN(r.lugar),cantTxt(r),r.fuente,[r.placa,r.conductor].filter(Boolean).join(' / ')||'-']));
 
   // 3) Consumos
   sec('3. Consumos (materiales usados en obra)');
