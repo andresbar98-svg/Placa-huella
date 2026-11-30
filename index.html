@@ -108,6 +108,9 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-grad
 .shbar button.w{background:var(--ac);color:#1a1405}
 .shbar button.w small{color:#4a3a0c}
 .shbar button:active{transform:scale(.97)}
+.plrow{display:grid;grid-template-columns:minmax(0,1fr);gap:12px}
+.plrow.v{grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr)}
+.plrow input{min-width:0}
 .shbar .pdfrow{grid-column:1/-1;display:flex;gap:8px}
 .shbar .pdfrow button.pdf{flex:1;grid-column:auto;min-width:0}
 .shbar .pdfrow button.shi{flex:none;width:74px;min-height:58px;padding:6px;background:var(--ac);color:#1a1405;gap:2px}
@@ -394,12 +397,12 @@ button.add{width:100%;margin-top:10px;padding:12px;font-size:1rem;font-weight:70
   <form class="card" id="f-entrada">
     <label>Fuente</label><select name="fuente"><option>Alcaldía Municipal</option><option>Federación de Cafeteros</option></select>
     <div class="matf"></div>
-    <div class="vehf" hidden>
-      <label>Placa(s) del vehículo</label><input name="placa" placeholder="Ej. SXY123 (varios: sepáralos con coma)" autocomplete="off" autocapitalize="characters" maxlength="60">
-      <label>Conductor (opcional)</label><input name="conductor" placeholder="Nombre del conductor" autocomplete="off" maxlength="60">
+    <div class="plrow">
+      <div class="plc" hidden><label>Placa</label><input name="placa" placeholder="ABC 123" autocomplete="off" autocapitalize="characters" maxlength="60"></div>
+      <div><label>Lugar de acopio (obligatorio)</label><input name="lugar" list="dl-lugares" placeholder="Ej. Bodega Comunal" autocomplete="off" required aria-required="true"></div>
     </div>
-    <label>Lugar de acopio / almacenamiento (obligatorio)</label><input name="lugar" list="dl-lugares" placeholder="Ej. Bodega Comunal, Casa de Pedro Niño…" autocomplete="off" required aria-required="true">
     <datalist id="dl-lugares"></datalist>
+    <div class="vehf" hidden><label>Conductor (opcional)</label><input name="conductor" placeholder="Nombre del conductor" autocomplete="off" maxlength="60"></div>
     <label>Fecha</label><input name="fecha" type="date">
     <button class="p">Registrar entrada</button>
     <button type="button" class="s cx" hidden style="width:100%;margin-top:8px">Cancelar edición</button>
@@ -677,7 +680,8 @@ const matLabel=r=>`${r.cant} ${esc(r.unidad)} de ${esc(r.nombre)}`;
 
 /* ---------- Formularios ---------- */
 const VIAJE_MATS=['arena','triturado','rajon'];
-const normPlacas=t=>String(t||'').toUpperCase().split(/[,;/\n]+/).map(x=>x.trim().replace(/\s+/g,' ')).filter(Boolean).join(', ');
+const fmtPlaca=t=>{t=String(t||'').toUpperCase().replace(/[^A-Z0-9]/g,'');let l='',r='';for(const ch of t){if(l.length<3){if(/[A-Z]/.test(ch))l+=ch}else if(r.length<3)r+=ch}return r?l+' '+r:l};   // ABC 123 (3 letras, espacio, 3 caracteres)
+const normPlacas=t=>String(t||'').split(/[,;/\n]+/).map(fmtPlaca).filter(x=>x.length>=3).join(', ');
 const vehTxt=r=>[r.placa?'Placa '+r.placa:'',r.conductor?'Conductor: '+r.conductor:''].filter(Boolean).join(' · ');
 const FORMLIST={'f-entrada':'entradas','f-consumo':'consumos','f-pago':'pagos'};
 function endEdit(f){const b=$('button.p',f);if(f.dataset.lbl)b.textContent=f.dataset.lbl;const c=$('.cx',f);if(c)c.hidden=true}
@@ -695,13 +699,14 @@ function bindForm(id,list,build,after){
 bindForm('#f-entrada','entradas',f=>{const fd=new FormData(f);const viaje=VIAJE_MATS.includes(fd.get('mat'));return{...readMat(f),fuente:fd.get('fuente'),lugar:(fd.get('lugar')||'').trim(),...(viaje?{placa:normPlacas(fd.get('placa')),conductor:String(fd.get('conductor')||'').trim()}:{})}},f=>{matFields($('.matf',f));updVeh()});
 // Viajes (arena, triturado, rajón): placa(s) del vehículo (obligatoria) y conductor (opcional)
 function updVeh(){
-  const f=$('#f-entrada'),box=$('.vehf',f),m=$('[name=mat]',f);if(!m)return;
-  const on=VIAJE_MATS.includes(m.value);box.hidden=!on;
+  const f=$('#f-entrada'),m=$('[name=mat]',f);if(!m)return;
+  const on=VIAJE_MATS.includes(m.value);
+  $('.vehf',f).hidden=!on;$('.plc',f).hidden=!on;$('.plrow',f).classList.toggle('v',on);
   const pl=$('[name=placa]',f);pl.required=on;pl.setCustomValidity('');
   if(!on){pl.value='';$('[name=conductor]',f).value=''}
 }
 $('#f-entrada').addEventListener('change',e=>{if(e.target.name==='mat')updVeh()});
-$('#f-entrada [name=placa]').addEventListener('input',e=>{e.target.setCustomValidity('');const v=e.target.value.toUpperCase();if(v!==e.target.value)e.target.value=v});
+$('#f-entrada [name=placa]').addEventListener('input',e=>{e.target.setCustomValidity('');const v=e.target.value.split(/[,;]/).map(fmtPlaca).join(',');if(v!==e.target.value)e.target.value=v});
 // Entradas: el lugar es obligatorio (también rechaza espacios en blanco)
 (()=>{
   const f=$('#f-entrada'),base=f.onsubmit,l=$('[name=lugar]',f);
@@ -2233,31 +2238,40 @@ $('#file').onchange=e=>{
 };
 
 /* ---------- Firebase Firestore: sincronización en tiempo real ---------- */
-function loadJS(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=no;document.head.appendChild(s)})}
+function loadJS(src,ms=15000){return new Promise((ok,no)=>{const s=document.createElement('script');const t=setTimeout(()=>{s.remove();no(new Error('timeout'))},ms);s.src=src;s.onload=()=>{clearTimeout(t);ok()};s.onerror=()=>{clearTimeout(t);s.remove();no(new Error('load'))};document.head.appendChild(s)})}
 const SECS=['aportes','entradas','consumos','pagos','rifa','bitacora','trabajadores','oficios','tramos','avances'];          // Aportes, Entradas, Consumo, Maestro, Rifa
 const blank=k=>k==='rifa'?{}:[];
 const emptyS=()=>({aportes:[],entradas:[],consumos:[],pagos:[],rifa:{},bitacora:[],trabajadores:[],oficios:[],tramos:[],avances:[]});
 // JSON con llaves ordenadas (Firestore devuelve los mapas en otro orden)
 const canon=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,y)=>(o[y]=x[y],o),{}):x);
 let cloud=null,started=false,connected=false,failed=false,blocked=false,legacyDoc=false,firstApplied=false;
-let remoteSnap={},lastD=null,inflight=0,connTimer=null,retryTimer=null,unsub=null;
+let remoteSnap={},lastD=null,inflight=0,connTimer=null,retryTimer=null,unsub=null,db=null,reconnecting=false,lastErr='',initTimer=null;
 const failedKeys=new Set();
 
 function refreshStatus(){
   const el=$('#sync');if(!el)return;
   let st;
   if(!navigator.onLine)st=['🟠 Sin internet · guardado en el teléfono','off'];
-  else if(failed||blocked)st=['🔴 Solo local (revisa reglas de Firestore)','err'];
+  else if((failed||blocked)&&lastErr==='permission-denied')st=['🔴 Solo local (revisa reglas de Firestore)','err'];
+  else if(failed||blocked)st=['🟠 Reintentando… (toca aquí)','off'];
   else if(connected)st=['🟢 En línea (Cloud)','ok'];
   else st=['⚪ Conectando…',''];
   el.textContent=st[0];el.className=st[1];
 }
 function armConnTimer(){   // si en 10 s no hay respuesta real del servidor, se marca como fallo
   clearTimeout(connTimer);
-  connTimer=setTimeout(()=>{connTimer=null;if(!connected){failed=true;refreshStatus()}},10000);
+  connTimer=setTimeout(()=>{connTimer=null;if(!connected){failed=true;refreshStatus();setTimeout(()=>{if(!connected&&navigator.onLine)reconnect()},3000)}},10000);
+}
+// Reinicia la conexión de red de Firestore (sirve cuando la app queda «pegada» tras refrescar o volver del segundo plano)
+async function reconnect(){
+  if(!started){initFirebase();return}
+  if(!db||reconnecting)return;
+  reconnecting=true;
+  try{await db.disableNetwork();await db.enableNetwork()}catch(e){}
+  reconnecting=false;armConnTimer();refreshStatus();
 }
 function onCloudErr(e){
-  console.warn('Firestore:',e&&e.code||e);
+  console.warn('Firestore:',e&&e.code||e);lastErr=e&&e.code||'';
   blocked=true;refreshStatus();
   if(!retryTimer)retryTimer=setInterval(()=>{
     if(!blocked)return clearInterval(retryTimer),retryTimer=null;
@@ -2292,7 +2306,7 @@ function applyRemote(d){
 }
 function onDoc(snap){
   connected=!snap.metadata.fromCache;
-  if(connected){clearTimeout(connTimer);connTimer=null;failed=false}else if(!connTimer)armConnTimer();
+  if(connected){clearTimeout(connTimer);connTimer=null;failed=false;lastErr=''}else if(!connTimer)armConnTimer();
   refreshStatus();
   if(!snap.exists){                        // primera vez: sube lo que hay en este teléfono
     if(connected&&!inflight){remoteSnap={};pushCloud()}
@@ -2315,24 +2329,36 @@ function onDoc(snap){
 function listen(){
   if(unsub)unsub();
   unsub=cloud.onSnapshot({includeMetadataChanges:true},onDoc,e=>{
-    console.warn('Firestore:',e&&e.code||e);
+    console.warn('Firestore:',e&&e.code||e);lastErr=e&&e.code||'';
     failed=true;connected=false;refreshStatus();
-    setTimeout(listen,30000);               // reintenta (p. ej. cuando corrijas las reglas)
+    setTimeout(listen,lastErr==='permission-denied'?30000:8000);   // reintenta (p. ej. cuando corrijas las reglas)
   });
 }
 async function initFirebase(){
   if(!FIREBASE_CONFIG||started)return;
   started=true;refreshStatus();armConnTimer();
   try{
-    const v='10.12.2',b=`https://www.gstatic.com/firebasejs/${v}/firebase-`;
-    await loadJS(b+'app-compat.js');await loadJS(b+'firestore-compat.js');
-    firebase.initializeApp(FIREBASE_CONFIG);
-    const db=firebase.firestore();
-    try{await db.enablePersistence({synchronizeTabs:true})}catch(e){}   // cola de escrituras sin internet
+    const v='10.12.2',base=`https://www.gstatic.com/firebasejs/${v}/firebase-`;
+    if(typeof firebase==='undefined'||!firebase.apps)await loadJS(base+'app-compat.js');
+    if(!firebase.firestore)await loadJS(base+'firestore-compat.js');
+    const app=firebase.apps.length?firebase.app():firebase.initializeApp(FIREBASE_CONFIG);
+    db=firebase.firestore(app);
+    // Sin caché persistente (IndexedDB): al refrescar podía quedarse esperando y nunca conectaba.
+    // Los datos ya se guardan en el teléfono (localStorage) y se suben al volver la conexión.
+    // Long-polling automático: funciona en redes donde el canal normal de Firestore se bloquea o se corta.
+    try{db.settings({experimentalAutoDetectLongPolling:true,merge:true})}catch(e){}
     cloud=db.collection('placa').doc('estado');
     listen();
-  }catch(e){started=false;failed=true;refreshStatus()}
+  }catch(e){
+    console.warn('Firebase init:',e&&e.message||e);
+    started=false;failed=true;refreshStatus();
+    clearTimeout(initTimer);initTimer=setTimeout(initFirebase,10000);   // reintenta solo
+  }
 }
+// Tocar el indicador fuerza el reintento; también al volver a abrir la app
+(()=>{const el=$('#sync');if(el){el.style.cursor='pointer';el.addEventListener('click',()=>{failed=false;refreshStatus();reconnect()})}})();
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!connected&&navigator.onLine)reconnect()});
+addEventListener('pageshow',e=>{if(e.persisted&&!connected&&navigator.onLine)reconnect()});
 
 /* ---------- PWA ---------- */
 (function(){
