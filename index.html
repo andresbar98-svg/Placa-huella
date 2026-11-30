@@ -108,6 +108,18 @@ body::before{content:"";position:fixed;inset:0;z-index:-1;background:linear-grad
 .shbar button.w{background:var(--ac);color:#1a1405}
 .shbar button.w small{color:#4a3a0c}
 .shbar button:active{transform:scale(.97)}
+.shbar .pdfrow{grid-column:1/-1;display:flex;gap:8px}
+.shbar .pdfrow button.pdf{flex:1;grid-column:auto;min-width:0}
+.shbar .pdfrow button.shi{flex:none;width:74px;min-height:58px;padding:6px;background:var(--ac);color:#1a1405;gap:2px}
+.shbar .pdfrow button.shi svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.shbar .pdfrow button.shi small{color:#4a3a0c;font-size:.66rem;font-weight:700}
+.fsel{width:100%;display:flex;align-items:center;gap:12px;text-align:left;padding:12px 14px;margin-top:8px;background:#111417;border:2px solid var(--ac);color:var(--ac);border-radius:12px;font-weight:700;font-size:1rem}
+.fsel .e{font-size:1.6rem}
+.fsel small{display:block;font-weight:400;color:var(--mu);font-size:.76rem}
+.fsel:disabled{opacity:.45}
+.dia .fuis{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.dia .fuis button{height:38px;padding:0 14px;border-radius:19px;font-size:.85rem;font-weight:700;background:#1d2226;border:2px solid var(--ac);color:var(--ac);white-space:nowrap}
+
 .shbar button.pdf{grid-column:1/-1;flex-direction:row;gap:10px;min-height:58px;background:#1d2226}
 .shbar button.pdf span{display:block;text-align:left}
 #voucher{position:fixed;left:-9999px;top:0;width:420px;background:#12181f;color:#e9e6df;padding:24px 26px;font-family:system-ui,sans-serif;border:2px solid #e5b53c;border-top:10px solid #e5b53c}
@@ -1621,6 +1633,7 @@ function renderHistorialDia(lista){
     const rs=registrosDelDia(lista,f);
     return `<div class="dia"><div class="dh"><b>📅 Registros del ${esc(fdmy(f))}</b>
       <span class="da"><button type="button" class="png" data-a="dpng" data-l="${lista}" data-f="${esc(f)}" aria-label="Exportar o compartir PNG de los registros del ${esc(fdmy(f))}">🖼️ Exportar / Compartir PNG</button></span></div>
+      ${lista==='entradas'?`<div class="fuis">${[['alc','🏛️ Alcaldía'],['fed','☕ Cafeteros']].filter(([k])=>rs.some(r=>esFuente(r,k))).map(([k,n])=>`<button type="button" data-a="fpng" data-fu="${k}" data-f="${esc(f)}" aria-label="Compartir PNG de ${n} del ${esc(fdmy(f))}">${n} · PNG</button>`).join('')}</div>`:''}
       <div class="tt">${c.tot}</div>
       ${totalesDelDia(rs).map(t=>`<div class="tl"><span>${esc(t.nombre)}</span><b>${n2(t.cant)} ${esc(t.unidad)}</b></div>`).join('')}
       <div class="tt">DETALLE Y LUGARES</div>
@@ -1639,6 +1652,37 @@ function diaPNG(lista,f){
     secs:[{h:HIST[lista].tot,cls:'hero',cols:['Material','Total'],al:['left','right'],nw:[1],filas:totalesDelDia(rs).map(t=>[heroMat(t.nombre,t.mat),heroTot(`${n2(t.cant)} ${t.unidad}`,t.unidad)])},detalle],
     tot:['Registros del día',String(rs.length)]};
   return compartirImagen(tarjetaDet2(o,'doc',1),`placa-huella-${lista}-${f||'sin-fecha'}.png`,o.titulo+' '+fdmy(f)+' – Placa Huella','v2');
+}
+
+// Entradas filtradas por fuente (Alcaldía / Federación de Cafeteros) → PNG para compartir; con f = solo ese día
+const esFuente=(r,k)=>k==='alc'?/^alc/i.test(r.fuente||''):!/^alc/i.test(r.fuente||'');
+function fuentePNG(k,f){
+  const nom=k==='alc'?'Alcaldía Municipal':'Federación de Cafeteros';
+  const rs=byFecha(S.entradas.filter(r=>esFuente(r,k)&&(!f||(r.fecha||'')===f)));
+  if(!rs.length){alert('No hay entradas de '+nom+(f?' en esa fecha.':' todavía.'));return}
+  const o={titulo:'Comprobante · '+nom,fecha:f||today(),
+    secs:[{h:'TOTAL RECIBIDO',cls:'hero',cols:['Material','Total'],al:['left','right'],nw:[1],filas:totalesDelDia(rs).map(t=>[heroMat(t.nombre,t.mat),heroTot(`${n2(t.cant)} ${t.unidad}`,t.unidad)])},
+      {h:'DETALLE Y LUGARES',...ENT_TBL,filas:rs.map(r=>entFila(r,true))}],
+    tot:['Registros',String(rs.length)]};
+  const html=`${deco2}${hd2(o.titulo,'COMPROBANTE',o.fecha)}${bloques(o.secs,1)}${tot2(o.tot,'doc')}${foot2()}`;
+  return compartirImagen(html,`comprobante-${k==='alc'?'alcaldia':'cafeteros'}-${f||today()}.png`,o.titulo+' – Placa Huella','v2');
+}
+// Selector: fuente (Alcaldía / Cafeteros) y fecha → comprobante PNG
+function modalFuente(){
+  const w=document.createElement('div');
+  w.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.72);display:flex;align-items:center;justify-content:center;z-index:9999;padding:16px';
+  const fechas=[...new Set(S.entradas.map(r=>r.fecha||''))].sort((x,y)=>y.localeCompare(x));
+  const cnt=k=>S.entradas.filter(r=>esFuente(r,k)).length;
+  w.innerHTML=`<div class="card" style="width:100%;max-width:380px;margin:0"><h3>Comprobante por fuente</h3>
+    <p class="mu" style="margin:0 0 6px">Elige de quién recibiste los materiales y genera la imagen para compartir.</p>
+    <label>Fecha</label><select data-fe><option value="">Todas las fechas</option>${fechas.map(f=>`<option value="${esc(f)}">${esc(fdmy(f))}</option>`).join('')}</select>
+    <button type="button" class="fsel" data-k="alc"><span class="e">🏛️</span><span>Alcaldía Municipal<small>${cnt('alc')} registro(s)</small></span></button>
+    <button type="button" class="fsel" data-k="fed"><span class="e">☕</span><span>Federación de Cafeteros<small>${cnt('fed')} registro(s)</small></span></button>
+    <button type="button" class="s" data-x style="width:100%;margin-top:10px">Cancelar</button></div>`;
+  document.body.appendChild(w);
+  $('[data-x]',w).onclick=()=>w.remove();
+  w.addEventListener('click',e=>{if(e.target===w)w.remove()});
+  $$('.fsel',w).forEach(bt=>{if(!cnt(bt.dataset.k))bt.disabled=true;bt.onclick=()=>{const f=$('[data-fe]',w).value;w.remove();fuentePNG(bt.dataset.k,f)}});
 }
 
 /* ---------- Editar registros (Entradas, Consumo, Maestro) y abonos ---------- */
@@ -1734,6 +1778,8 @@ document.addEventListener('click',e=>{
   if(a==='shd')compartir('det',b.dataset.t);
   if(a==='shr')compartir('res',b.dataset.t);
   if(a==='pdf')exportarPDF();
+  if(a==='fmodal'){modalFuente();return}
+  if(a==='fpng'){b.disabled=true;Promise.resolve(fuentePNG(b.dataset.fu,b.dataset.f)).finally(()=>{b.disabled=false})}
   if(a==='dpng'){b.disabled=true;Promise.resolve(diaPNG(l,b.dataset.f)).finally(()=>{b.disabled=false})}
 });
 
@@ -1754,7 +1800,8 @@ $$('.shbar').forEach(box=>{
   box.innerHTML=`<div class="mu shlbl">Compartir como imagen (PNG) · Informe en PDF</div>
   <button type="button" data-a="shd" data-t="${t}" aria-label="Compartir ${n} detallado como imagen"><span class="e">📄</span>Detallado<small>Registro por registro</small></button>
   <button type="button" class="w" data-a="shr" data-t="${t}" aria-label="Compartir ${n} resumido como imagen"><span class="e">📊</span>Resumido<small>Tarjeta con totales</small></button>
-  <button type="button" class="pdf" data-a="pdf" data-t="${t}" aria-label="Descargar informe completo en PDF"><span class="e">📑</span><span>Informe PDF<small style="display:block">Inventario por acopio + movimientos</small></span></button>`;
+  ${t==='entradas'?`<div class="pdfrow"><button type="button" class="pdf" data-a="pdf" data-t="${t}" aria-label="Descargar informe completo en PDF"><span class="e">📑</span><span>Informe PDF<small style="display:block">Inventario por acopio + movimientos</small></span></button><button type="button" class="shi" data-a="fmodal" aria-label="Compartir comprobante por fuente: Alcaldía o Cafeteros"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 10.5l6.8-4M8.6 13.5l6.8 4"/></svg><small>Fuente</small></button></div>`
+  :`<button type="button" class="pdf" data-a="pdf" data-t="${t}" aria-label="Descargar informe completo en PDF"><span class="e">📑</span><span>Informe PDF<small style="display:block">Inventario por acopio + movimientos</small></span></button>`}`;
 });
 
 const byFecha=a=>[...a].sort((x,y)=>(x.fecha||'').localeCompare(y.fecha||''));
