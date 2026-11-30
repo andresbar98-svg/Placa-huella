@@ -2245,6 +2245,8 @@ const emptyS=()=>({aportes:[],entradas:[],consumos:[],pagos:[],rifa:{},bitacora:
 // JSON con llaves ordenadas (Firestore devuelve los mapas en otro orden)
 const canon=v=>JSON.stringify(v,(k,x)=>x&&typeof x==='object'&&!Array.isArray(x)?Object.keys(x).sort().reduce((o,y)=>(o[y]=x[y],o),{}):x);
 let cloud=null,started=false,connected=false,failed=false,blocked=false,legacyDoc=false,firstApplied=false;
+const APP_VER='2026-11-30-e';
+const dg={sdk:false,snaps:0,cache:0,ini:Date.now(),first:0};
 let remoteSnap={},lastD=null,inflight=0,connTimer=null,retryTimer=null,unsub=null,db=null,reconnecting=false,lastErr='',initTimer=null;
 const failedKeys=new Set();
 
@@ -2305,6 +2307,7 @@ function applyRemote(d){
   render();
 }
 function onDoc(snap){
+  dg.snaps++;if(snap.metadata.fromCache)dg.cache++;else if(!dg.first)dg.first=Date.now();
   connected=!snap.metadata.fromCache;
   if(connected){clearTimeout(connTimer);connTimer=null;failed=false;lastErr=''}else if(!connTimer)armConnTimer();
   refreshStatus();
@@ -2342,11 +2345,11 @@ async function initFirebase(){
     if(typeof firebase==='undefined'||!firebase.apps)await loadJS(base+'app-compat.js');
     if(!firebase.firestore)await loadJS(base+'firestore-compat.js');
     const app=firebase.apps.length?firebase.app():firebase.initializeApp(FIREBASE_CONFIG);
-    db=firebase.firestore(app);
+    dg.sdk=true;db=firebase.firestore(app);
     // Sin caché persistente (IndexedDB): al refrescar podía quedarse esperando y nunca conectaba.
     // Los datos ya se guardan en el teléfono (localStorage) y se suben al volver la conexión.
-    // Long-polling automático: funciona en redes donde el canal normal de Firestore se bloquea o se corta.
-    try{db.settings({experimentalAutoDetectLongPolling:true,merge:true})}catch(e){}
+    // Long-polling forzado: funciona aunque la red/el navegador bloquee o corte el canal normal de Firestore.
+    try{db.settings({experimentalForceLongPolling:true,useFetchStreams:false,merge:true})}catch(e){}
     cloud=db.collection('placa').doc('estado');
     listen();
   }catch(e){
@@ -2356,7 +2359,10 @@ async function initFirebase(){
   }
 }
 // Tocar el indicador fuerza el reintento; también al volver a abrir la app
-(()=>{const el=$('#sync');if(el){el.style.cursor='pointer';el.addEventListener('click',()=>{failed=false;refreshStatus();reconnect()})}})();
+(()=>{const el=$('#sync');if(el){el.style.cursor='pointer';el.addEventListener('click',()=>{
+    const seg=Math.round((Date.now()-dg.ini)/1000);
+    alert(['Diagnóstico de conexión','Versión: '+APP_VER,'Internet del teléfono: '+(navigator.onLine?'sí':'no'),'Firebase cargado: '+(dg.sdk?'sí':'no'),'Respuestas: '+dg.snaps+' (del servidor: '+(dg.snaps-dg.cache)+')','Conectado: '+(connected?'sí':'no'),'Último error: '+(lastErr||'ninguno'),'Abierta hace: '+seg+' s'].join('\n'));
+    failed=false;refreshStatus();reconnect()})}})();
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!connected&&navigator.onLine)reconnect()});
 addEventListener('pageshow',e=>{if(e.persisted&&!connected&&navigator.onLine)reconnect()});
 
@@ -2367,7 +2373,7 @@ addEventListener('pageshow',e=>{if(e.persisted&&!connected&&navigator.onLine)rec
   const l=document.createElement('link');l.rel='manifest';
   l.href=URL.createObjectURL(new Blob([JSON.stringify(man)],{type:'application/manifest+json'}));
   document.head.appendChild(l);
-  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+  if('serviceWorker'in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').then(r=>r.update()).catch(()=>{});
 })();
 addEventListener('online',()=>{failed=false;refreshStatus();if(!started)initFirebase();else{armConnTimer();pushCloud()}});
 addEventListener('offline',refreshStatus);
