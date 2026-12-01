@@ -1870,7 +1870,9 @@ const DET={
       secs:[{cols:['Fecha','Material','Cantidad'],al:['left','left','right'],nw:[0,2],
         filas:byFecha(S.consumos).map(r=>[esc(fdate(r.fecha)),`<b class="nm">${esc(r.nombre)}</b>${sub([r.nota,String(r.lugar||'').trim()?'📍 '+r.lugar:''].filter(Boolean).join(' · '))}`,esc(cantTxt(r))])},
         {h:'TOTAL CONSUMIDO POR MATERIAL',cols:['Material','Total'],al:['left','right'],nw:[1],
-        filas:stockList().filter(o=>o.gas>0).map(o=>[esc(matNom(o)),String(n2(o.gas))])}],
+        filas:stockList().filter(o=>o.gas>0).map(o=>[esc(matNom(o)),String(n2(o.gas))])},
+        {h:'DISPONIBLE POR MATERIAL',cols:['Material','Disponible'],al:['left','right'],nw:[1],
+        filas:stockList().filter(o=>o.rec>0||o.gas>0).map(o=>[esc(matNom(o))+lugRows(o).map(x=>sub('📍 '+x.n+': '+x.d)).join(''),String(n2(o.rec-o.gas))])}],
       tot:['Consumos registrados',String(S.consumos.length)]};
   },
   pagos(){
