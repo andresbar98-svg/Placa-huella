@@ -419,7 +419,12 @@ button.add{width:100%;margin-top:10px;padding:12px;font-size:1rem;font-weight:70
     <label>Tomado de (lugar de acopio)</label><select name="lugar" id="c-lugar" required></select>
     <div class="mu" id="c-disp" style="margin-top:6px" aria-live="polite"></div>
     <label>Fecha</label><input name="fecha" type="date">
-    <label>Nota (opcional)</label><input name="nota" placeholder="Ej. Fundida tramo 2">
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+      <div><label>Tramo</label><select name="tramo" id="c-tramo"></select></div>
+      <div><label>Fundida</label><select name="fundida" id="c-fundida"></select></div>
+    </div>
+    <label>Metros (opcional)</label><input name="metros" type="number" inputmode="decimal" step="any" min="0" placeholder="Ej. 6">
+    <label>Nota adicional (opcional)</label><input name="nota" placeholder="Ej. Para viguetas">
     <button class="p">Descontar del inventario</button>
     <button type="button" class="s cx" hidden style="width:100%;margin-top:8px">Cancelar edición</button>
   </form>
@@ -718,7 +723,69 @@ $('#f-entrada [name=placa]').addEventListener('input',e=>{e.target.setCustomVali
     base.call(f,e);
   };
 })();
-bindForm('#f-consumo','consumos',f=>{const fd=new FormData(f);return{...readMat(f),nota:fd.get('nota').trim(),lugar:(fd.get('lugar')||'').trim()}},f=>{matFields($('.matf',f));refrescarAcopios()});
+bindForm('#f-consumo','consumos',f=>{
+  const fd=new FormData(f),g=k=>String(fd.get(k)||'').trim();
+  const tramo=g('tramo'),fundida=g('fundida'),extra=g('nota'),mt=parseFloat(String(fd.get('metros')||'').replace(',','.')),metros=isFinite(mt)&&mt>0?mt:0;
+  // La nota se arma sola con lo anterior (así se ve igual en historial, PNG y PDF)
+  const nota=[fundida,tramo,metros?metros+' m':'',extra].filter(Boolean).join(' · ');
+  return{...readMat(f),tramo,fundida,metros,notaExtra:extra,nota,lugar:(fd.get('lugar')||'').trim()}
+},f=>{matFields($('.matf',f));refrescarAcopios()});
+// Tramo y Fundida: listas desplegables. Tramo 1, 2 y 3 de base; Tramo 1 trae 5 fundidas. "➕ Agregar" crea el siguiente número.
+(()=>{
+  const f=$('#f-consumo'),T=f.tramo,F=f.fundida,nat=(a,b)=>a.localeCompare(b,'es',{numeric:true});
+  const extraT=new Set(),extraF={};   // lo agregado con ➕ (se conserva aunque aún no se haya guardado)
+  const num=v=>{const m=String(v||'').match(/(\d+)/);return m?+m[1]:0};
+  const sig=()=>S.consumos.length;let ult=-1;
+  function datos(){
+    const tr=new Set(['Tramo 1','Tramo 2','Tramo 3']),fu={};
+    const add=(t,v)=>{(fu[t]=fu[t]||new Set()).add(v)};
+    for(let i=1;i<=5;i++)add('Tramo 1','Fundida '+i);
+    add('Tramo 2','Fundida 1');add('Tramo 3','Fundida 1');
+    S.consumos.forEach(r=>{
+      let t=r.tramo,v=r.fundida;
+      if(!t&&!v){const a=String(r.nota||'').match(/tramo\s*#?\s*(\d+)/i),b=String(r.nota||'').match(/fundida\s*#?\s*(\d+)/i);if(a)t='Tramo '+a[1];if(b)v='Fundida '+b[1]}
+      if(t)tr.add(t);if(t&&v)add(t,v);
+    });
+    extraT.forEach(t=>tr.add(t));
+    Object.keys(extraF).forEach(t=>extraF[t].forEach(v=>add(t,v)));
+    return {tr,fu};
+  }
+  const opt=(v,t)=>`<option value="${esc(v)}">${esc(t||v)}</option>`;
+  function render(){
+    const d=datos(),tv=T.value,fv=F.value;
+    T.innerHTML=opt('','— Sin tramo —')+[...d.tr].sort(nat).map(v=>opt(v)).join('')+opt('__mas','➕ Agregar tramo');
+    const fs=new Set();
+    if(tv&&tv!=='__mas')(d.fu[tv]||new Set()).forEach(v=>fs.add(v));
+    else Object.values(d.fu).forEach(x=>x.forEach(v=>fs.add(v)));
+    F.innerHTML=opt('','— Sin fundida —')+[...fs].sort(nat).map(v=>opt(v)).join('')+opt('__mas','➕ Agregar fundida');
+    if([...T.options].some(o=>o.value===tv))T.value=tv;
+    if([...F.options].some(o=>o.value===fv))F.value=fv;
+    ult=sig();
+  }
+  T.addEventListener('change',()=>{
+    if(T.value==='__mas'){
+      const d=datos(),n=Math.max(0,...[...d.tr].map(num))+1,nom='Tramo '+n;
+      extraT.add(nom);extraF[nom]=new Set(['Fundida 1']);T.value='';render();T.value=nom;
+    }
+    F.value='';render();
+  });
+  F.addEventListener('change',()=>{
+    if(F.value==='__mas'){
+      const d=datos(),t=T.value,base=t?(d.fu[t]||new Set()):new Set(Object.values(d.fu).flatMap(x=>[...x]));
+      const nom='Fundida '+(Math.max(0,...[...base].map(num))+1);
+      (extraF[t]=extraF[t]||new Set()).add(nom);F.value='';render();F.value=nom;
+    }
+  });
+  // Si los datos cambiaron (carga desde la nube, nuevo consumo), se actualizan las listas antes de abrirlas
+  f.addEventListener('pointerdown',()=>{if(sig()!==ult)render()},true);
+  f.addEventListener('reset',()=>setTimeout(render,0));
+  // Para editar un registro: asegura que sus valores existan en las listas
+  window.tfSet=(t,v)=>{
+    if(t)extraT.add(t);if(t&&v)(extraF[t]=extraF[t]||new Set()).add(v);
+    render();T.value=t||'';render();F.value=v||'';
+  };
+  render();
+})();
 
 /* ---------- Consumo: acopios dinámicos con saldo + validación de stock ---------- */
 // Clave de material igual a la de stockMap() (para "Otros" usa nombre + unidad)
@@ -1734,7 +1801,8 @@ function editarReg(l,id){
     f.fecha.value=x.fecha||'';
     if(l==='entradas'){f.fuente.value=x.fuente;f.lugar.value=x.lugar||'';updVeh();f.placa.value=x.placa||'';f.conductor.value=x.conductor||''}
     if(l==='consumos'){
-      f.nota.value=x.nota||'';
+      tfSet(x.tramo||'',x.fundida||'');f.metros.value=x.metros||'';
+      f.nota.value=(x.tramo||x.fundida||x.metros)?(x.notaExtra||''):(x.nota||'');   // registros viejos: la nota completa queda como nota adicional
       refrescarAcopios();
       const sel=$('#c-lugar');
       if([...sel.options].some(o=>o.value===x.lugar))sel.value=x.lugar;
