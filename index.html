@@ -86,6 +86,10 @@ nav button.on{background:var(--ac);border-color:var(--ac);color:#1a1405;box-shad
 .dia .da button.png{width:auto;height:44px;padding:0 16px;border-radius:22px;font-size:.9rem;font-weight:700;background:#25d366;border-color:#25d366;color:#fff;white-space:nowrap}
 .dia .da button:disabled{opacity:.6}
 .dia .tt{margin:8px 0 2px;font-size:.75rem;letter-spacing:1px;color:var(--ac);font-weight:700}
+.dia .dcfg{margin:10px 0 4px;padding:10px 12px;border:1px dashed var(--ac);border-radius:12px;background:#171c20}
+.dia .dcfg .tt{margin-top:0}
+.dia .dcfg .g{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.dia .dcfg label{margin-top:8px;font-size:.8rem}
 .dia .tl{display:flex;justify-content:space-between;gap:10px;padding:3px 0}
 .dia .tl b{display:inline;color:var(--tx)}
 .dia .row:first-of-type{border-top:0}
@@ -723,12 +727,25 @@ $('#f-entrada [name=placa]').addEventListener('input',e=>{e.target.setCustomVali
     base.call(f,e);
   };
 })();
+// Nota armada con Fundida · Tramo · Metros (+ nota adicional)
+const armarNota=(fundida,tramo,metros,extra)=>[fundida,tramo,metros?metros+' m':'',extra].filter(Boolean).join(' · ');
+const RE_FU='fu\\w*d\\w*\\s*#?\\s*(\\d+)',RE_TR='tramo\\s*#?\\s*(\\d+)';
+// Tramo / fundida / metros de un registro (los viejos se leen de la nota: "Fundida 4 tramo 1")
+function tfDeReg(r){
+  let t=r.tramo||'',v=r.fundida||'';
+  if(!t&&!v){const n=String(r.nota||''),a=n.match(new RegExp(RE_TR,'i')),b=n.match(new RegExp(RE_FU,'i'));if(a)t='Tramo '+a[1];if(b)v='Fundida '+b[1]}
+  return {t,v,m:r.metros||0};
+}
 bindForm('#f-consumo','consumos',f=>{
-  const fd=new FormData(f),g=k=>String(fd.get(k)||'').trim();
-  const tramo=g('tramo'),fundida=g('fundida'),extra=g('nota'),mt=parseFloat(String(fd.get('metros')||'').replace(',','.')),metros=isFinite(mt)&&mt>0?mt:0;
-  // La nota se arma sola con lo anterior (así se ve igual en historial, PNG y PDF)
-  const nota=[fundida,tramo,metros?metros+' m':'',extra].filter(Boolean).join(' · ');
-  return{...readMat(f),tramo,fundida,metros,notaExtra:extra,nota,lugar:(fd.get('lugar')||'').trim()}
+  const fd=new FormData(f),g=k=>String(fd.get(k)||'').trim(),fecha=g('fecha');
+  let tramo=g('tramo'),fundida=g('fundida'),extra=g('nota');
+  const mt=parseFloat(String(fd.get('metros')||'').replace(',','.'));let metros=isFinite(mt)&&mt>0?mt:0;
+  // Registro nuevo: si el día ya tiene tramo/fundida/metros configurados, los hereda automáticamente
+  if(!edit.consumos){
+    const dia=S.consumos.map(tfDeReg).filter((x,i)=>(S.consumos[i].fecha||'')===fecha&&(x.t||x.v||x.m));
+    if(dia.length){const d=dia[0];if(!tramo)tramo=d.t;if(!fundida)fundida=d.v;if(!metros)metros=d.m}
+  }
+  return{...readMat(f),tramo,fundida,metros,notaExtra:extra,nota:armarNota(fundida,tramo,metros,extra),lugar:(fd.get('lugar')||'').trim()}
 },f=>{matFields($('.matf',f));refrescarAcopios()});
 // Tramo y Fundida: listas desplegables. Tramo 1, 2 y 3 de base; Tramo 1 trae 5 fundidas. "➕ Agregar" crea el siguiente número.
 (()=>{
@@ -783,6 +800,21 @@ bindForm('#f-consumo','consumos',f=>{
   window.tfSet=(t,v)=>{
     if(t)extraT.add(t);if(t&&v)(extraF[t]=extraF[t]||new Set()).add(v);
     render();T.value=t||'';render();F.value=v||'';
+  };
+  // Para las tarjetas del día: opciones listas (con el valor elegido) y alta de nuevos números
+  window.tfOpts=(tv,fv,bt,bf)=>{
+    const d=datos(),sel=(v,cur)=>v===cur?' selected':'';
+    const fs=new Set();
+    if(tv)(d.fu[tv]||new Set()).forEach(v=>fs.add(v));else Object.values(d.fu).forEach(x=>x.forEach(v=>fs.add(v)));
+    const o=(v,t,cur)=>`<option value="${esc(v)}"${sel(v,cur)}>${esc(t||v)}</option>`;
+    return {t:o('',bt,tv)+[...d.tr].sort(nat).map(v=>o(v,'',tv)).join('')+o('__mas','➕ Agregar tramo',tv),
+            f:o('',bf,fv)+[...fs].sort(nat).map(v=>o(v,'',fv)).join('')+o('__mas','➕ Agregar fundida',fv)};
+  };
+  window.tfAdd=(k,tv)=>{
+    const d=datos();
+    if(k==='t'){const nom='Tramo '+(Math.max(0,...[...d.tr].map(num))+1);extraT.add(nom);extraF[nom]=new Set(['Fundida 1']);return nom}
+    const base=tv?(d.fu[tv]||new Set()):new Set(Object.values(d.fu).flatMap(x=>[...x]));
+    const nom='Fundida '+(Math.max(0,...[...base].map(num))+1);(extraF[tv]=extraF[tv]||new Set()).add(nom);return nom;
   };
   render();
 })();
@@ -1716,6 +1748,36 @@ const HIST={
     fila:r=>`<div class="row"><div><b>${matLabel(r)}</b><span class="mu">${esc(r.nota||'Uso en obra')}${String(r.lugar||'').trim()?' · de 📍 '+esc(r.lugar):''}</span>${quedanTxt(r)?`<span class="tagl">${esc(quedanTxt(r))}</span>`:''}
       <div class="acts">${btnRef('consumos',r)}<button class="s" data-a="editr" data-l="consumos" data-id="${r.id}">Editar</button><button class="s d" data-a="del" data-l="consumos" data-id="${r.id}">Borrar</button></div></div></div>`}
 };
+// Configuración del día (consumos): se elige una sola vez y se aplica a todos los registros de esa fecha
+function cfgDia(rs,f){
+  const ds=rs.map(tfDeReg),t=(ds.find(x=>x.t)||{}).t||'',v=(ds.find(x=>x.v)||{}).v||'',m=(ds.find(x=>x.m)||{}).m||'';
+  const o=tfOpts(t,v,'— Sin cambio —','— Sin cambio —');
+  return `<div class="dcfg" data-f="${esc(f)}"><div class="tt">TRAMO · FUNDIDA · METROS DEL DÍA</div>
+    <div class="g"><div><label>Tramo</label><select data-dt>${o.t}</select></div><div><label>Fundida</label><select data-df>${o.f}</select></div></div>
+    <label>Metros</label><input data-dm type="number" inputmode="decimal" step="any" min="0" placeholder="Ej. 12.9" value="${m||''}">
+    <button type="button" class="s" data-a="dcfg" data-f="${esc(f)}" style="width:100%;margin-top:10px">Aplicar a todos los registros del día</button></div>`;
+}
+document.addEventListener('change',e=>{
+  const el=e.target;if(!el.matches||!el.matches('.dcfg select'))return;
+  const box=el.closest('.dcfg'),T=$('[data-dt]',box),Fs=$('[data-df]',box);let tv=T.value,fv=Fs.value;
+  if(el===T){if(tv==='__mas')tv=tfAdd('t');fv=''}
+  else if(fv==='__mas')fv=tfAdd('f',tv);
+  const o=tfOpts(tv,fv,'— Sin cambio —','— Sin cambio —');T.innerHTML=o.t;Fs.innerHTML=o.f;
+});
+function aplicarDia(f,box){
+  const tr=$('[data-dt]',box).value,fu=$('[data-df]',box).value,mt=parseFloat(String($('[data-dm]',box).value).replace(',','.')),me=isFinite(mt)&&mt>0?mt:0;
+  if(!tr&&!fu&&!me){alert('Elige un tramo, una fundida o escribe los metros para aplicar.');return}
+  const sola=new RegExp('^\\s*(\\d+\\s*[º°]\\s*)?'+RE_FU+'\\s*(de\\s*)?('+RE_TR+')?\\s*$','i');
+  const rs=S.consumos.filter(r=>(r.fecha||'')===f);
+  rs.forEach(r=>{
+    const d=tfDeReg(r);
+    // nota adicional: la que ya tenía; si la nota vieja era solo "Fundida X tramo Y", se descarta para no duplicar
+    let extra=(r.tramo||r.fundida||r.metros)?(r.notaExtra||''):(sola.test(String(r.nota||''))?'':String(r.nota||'').trim());
+    r.tramo=tr||d.t;r.fundida=fu||d.v;r.metros=me||d.m;r.notaExtra=extra;
+    r.nota=armarNota(r.fundida,r.tramo,r.metros,extra);
+  });
+  save();
+}
 function renderHistorialDia(lista){
   const c=HIST[lista],box=$(c.box);
   if(!S[lista].length){box.innerHTML=`<p class="mu">${c.vacio}</p>`;return}
@@ -1727,6 +1789,7 @@ function renderHistorialDia(lista){
       ${lista==='entradas'?`<div class="fuis">${[['alc','🏛️ Alcaldía'],['fed','☕ Cafeteros']].filter(([k])=>rs.some(r=>esFuente(r,k))).map(([k,n])=>`<button type="button" data-a="fpng" data-fu="${k}" data-f="${esc(f)}" aria-label="Compartir PNG de ${n} del ${esc(fdmy(f))}">${n} · PNG</button>`).join('')}</div>`:''}
       <div class="tt">${c.tot}</div>
       ${totalesDelDia(rs).map(t=>`<div class="tl"><span>${esc(t.nombre)}</span><b>${n2(t.cant)} ${esc(t.unidad)}</b></div>`).join('')}
+      ${lista==='consumos'?cfgDia(rs,f):''}
       <div class="tt">DETALLE Y LUGARES</div>
       ${rs.map(c.fila).join('')}</div>`;
   }).join('');
@@ -1872,6 +1935,7 @@ document.addEventListener('click',e=>{
   if(a==='pdf')exportarPDF();
   if(a==='fmodal'){modalFuente();return}
   if(a==='fpng'){b.disabled=true;Promise.resolve(fuentePNG(b.dataset.fu,b.dataset.f)).finally(()=>{b.disabled=false})}
+  if(a==='dcfg'){aplicarDia(b.dataset.f,b.closest('.dcfg'));return}
   if(a==='dpng'){b.disabled=true;Promise.resolve(diaPNG(l,b.dataset.f)).finally(()=>{b.disabled=false})}
 });
 
